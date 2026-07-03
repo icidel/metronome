@@ -20,6 +20,7 @@ var timerWorker = null;     // The Web Worker used to fire timer messages
 
 
 // First, let's shim the requestAnimationFrame API, with a setTimeout fallback
+// fallow-ignore-next-line complexity
 window.requestAnimFrame = (function(){
     return  window.requestAnimationFrame ||
     window.webkitRequestAnimationFrame ||
@@ -43,24 +44,29 @@ function nextNote() {
     }
 }
 
+function isNotePlayable(beatNumber) {
+    if (noteResolution == 1) return beatNumber % 2 === 0;
+    if (noteResolution == 2) return beatNumber % 4 === 0;
+    return true;
+}
+
+function getPitchForBeat(beatNumber) {
+    if (beatNumber % 16 === 0) return 880.0;
+    if (beatNumber % 4 === 0) return 440.0;
+    return 220.0;
+}
+
 function scheduleNote( beatNumber, time ) {
     // push the note on the queue, even if we're not playing.
     notesInQueue.push( { note: beatNumber, time: time } );
 
-    if ( (noteResolution==1) && (beatNumber%2))
-        return; // we're not playing non-8th 16th notes
-    if ( (noteResolution==2) && (beatNumber%4))
-        return; // we're not playing non-quarter 8th notes
+    if (!isNotePlayable(beatNumber)) return;
 
     // create an oscillator
     var osc = audioContext.createOscillator();
     osc.connect( audioContext.destination );
-    if (beatNumber % 16 === 0)    // beat 0 == high pitch
-        osc.frequency.value = 880.0;
-    else if (beatNumber % 4 === 0 )    // quarter notes = medium pitch
-        osc.frequency.value = 440.0;
-    else                        // other 16th notes = low pitch
-        osc.frequency.value = 220.0;
+
+    osc.frequency.value = getPitchForBeat(beatNumber);
 
     osc.start( time );
     osc.stop( time + noteLength );
@@ -97,24 +103,34 @@ function resetCanvas (e) {
     window.scrollTo(0,0); 
 }
 
+function updateCurrentNote(currentNote, currentTime) {
+    var newNote = currentNote;
+    while (notesInQueue.length && notesInQueue[0].time < currentTime) {
+        newNote = notesInQueue[0].note;
+        notesInQueue.splice(0,1);   // remove note from queue
+    }
+    return newNote;
+}
+
+function drawNoteBoxes(currentNote) {
+    var x = Math.floor( canvas.width / 18 );
+    canvasContext.clearRect(0,0,canvas.width, canvas.height);
+    for (var i=0; i<16; i++) {
+        canvasContext.fillStyle = ( currentNote == i ) ?
+            ((currentNote%4 === 0)?"red":"blue") : "black";
+        canvasContext.fillRect( x * (i+1), x, x/2, x/2 );
+    }
+}
+
 function draw() {
     var currentNote = last16thNoteDrawn;
     var currentTime = audioContext.currentTime;
 
-    while (notesInQueue.length && notesInQueue[0].time < currentTime) {
-        currentNote = notesInQueue[0].note;
-        notesInQueue.splice(0,1);   // remove note from queue
-    }
+    currentNote = updateCurrentNote(currentNote, currentTime);
 
     // We only need to draw if the note has moved.
     if (last16thNoteDrawn != currentNote) {
-        var x = Math.floor( canvas.width / 18 );
-        canvasContext.clearRect(0,0,canvas.width, canvas.height); 
-        for (var i=0; i<16; i++) {
-            canvasContext.fillStyle = ( currentNote == i ) ? 
-                ((currentNote%4 === 0)?"red":"blue") : "black";
-            canvasContext.fillRect( x * (i+1), x, x/2, x/2 );
-        }
+        drawNoteBoxes(currentNote);
         last16thNoteDrawn = currentNote;
     }
 
